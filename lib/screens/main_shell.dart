@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../bloc/auth/auth_bloc.dart';
+import '../bloc/readings/readings_bloc.dart';
+import '../bloc/profile/profile_cubit.dart';
 import '../core/constants/app_colors.dart';
 import '../models/meter_reading.dart';
 import 'dashboard/home_screen.dart';
@@ -6,6 +10,10 @@ import 'readings/readings_screen.dart';
 import 'profile/profile_screen.dart';
 import 'auth/login_screen.dart';
 
+/// Головна оболонка застосунку з навігацією та інтеграцією BLoC.
+///
+/// Всі дочірні екрани отримують доступ до BLoC через контекст (context.read/watch).
+/// Дані ReadingsBloc та ProfileCubit зберігаються між перемиканнями вкладок.
 class MainShellScreen extends StatefulWidget {
   final int initialIndex;
 
@@ -20,12 +28,16 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   late int _currentIndex;
-  final List<MeterReading> _readings = MeterReading.getInitialMockData();
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    // Завантажуємо показники через ReadingsBloc при старті
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<ReadingsBloc>().add(ReadingsLoaded());
+      context.read<ProfileCubit>().loadProfile();
+    });
   }
 
   void _onTabSelected(int index) {
@@ -34,28 +46,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
     });
   }
 
-  void _addReading(MeterReading reading) {
-    setState(() {
-      _readings.insert(0, reading);
-    });
-  }
-
-  void _editReading(MeterReading reading) {
-    setState(() {
-      final index = _readings.indexWhere((r) => r.id == reading.id);
-      if (index != -1) {
-        _readings[index] = reading;
-      }
-    });
-  }
-
-  void _deleteReading(String id) {
-    setState(() {
-      _readings.removeWhere((r) => r.id == id);
-    });
-  }
-
+  /// Вихід з акаунту через AuthBloc
   void _handleLogout() {
+    context.read<AuthBloc>().add(AuthLogoutRequested());
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(
         builder: (context) => const LoginScreen(),
@@ -87,11 +80,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
               alignment: Alignment.topRight,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.notifications_none, color: Colors.white, size: 26),
+                  icon: const Icon(Icons.notifications_none,
+                      color: Colors.white, size: 26),
                   onPressed: () {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Сповіщення: термін передачі показників за вересень спливає 20-го числа!'),
+                        content: Text(
+                            'Сповіщення: термін передачі показників спливає 20-го числа!'),
                         backgroundColor: AppColors.primary,
                       ),
                     );
@@ -116,20 +111,26 @@ class _MainShellScreenState extends State<MainShellScreen> {
         ];
       case 1:
         return [
-          IconButton(
-            icon: const Icon(Icons.search, color: Colors.white, size: 24),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Пошук показників активний'),
-                  backgroundColor: AppColors.primary,
-                  duration: Duration(seconds: 1),
-                ),
-              );
+          // BlocBuilder для відображення кількості показників
+          BlocBuilder<ReadingsBloc, ReadingsState>(
+            builder: (context, state) {
+              if (state is ReadingsSuccess) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 16.0),
+                  child: Center(
+                    child: Text(
+                      '${state.totalCount} записів',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
             },
-            tooltip: 'Пошук',
           ),
-          const SizedBox(width: 8),
         ];
       case 2:
         return [
@@ -148,17 +149,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
   Widget _buildBody() {
     switch (_currentIndex) {
       case 0:
-        return HomeScreen(
-          readings: _readings,
-          onViewAllReadings: () => _onTabSelected(1),
+        // HomeScreen отримує показники з ReadingsBloc через BlocBuilder
+        return BlocBuilder<ReadingsBloc, ReadingsState>(
+          builder: (context, state) {
+            final readings =
+                state is ReadingsSuccess ? state.allReadings : const <MeterReading>[];
+            return HomeScreen(
+              readings: readings,
+              onViewAllReadings: () => _onTabSelected(1),
+            );
+          },
         );
       case 1:
-        return ReadingsScreen(
-          readings: _readings,
-          onAddReading: _addReading,
-          onEditReading: _editReading,
-          onDeleteReading: _deleteReading,
-        );
+        // ReadingsScreen інтегрований з ReadingsBloc
+        return const ReadingsScreen();
       case 2:
         return ProfileScreen(
           onLogout: _handleLogout,
@@ -175,21 +179,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
         final isDesktop = constraints.maxWidth >= 800;
 
         if (isDesktop) {
-          // Desktop Layout with Sidebar Navigation Rail
           return Scaffold(
             backgroundColor: AppColors.background,
             body: Row(
               children: [
-                // Custom Sidebar Navigation
                 _buildDesktopSidebar(),
-                // Main content with top Teal AppBar
                 Expanded(
                   child: Column(
                     children: [
                       Container(
                         height: 64,
                         color: AppColors.primary,
-                        padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 24.0),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -208,9 +210,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           ],
                         ),
                       ),
-                      Expanded(
-                        child: _buildBody(),
-                      ),
+                      Expanded(child: _buildBody()),
                     ],
                   ),
                 ),
@@ -218,7 +218,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
             ),
           );
         } else {
-          // Mobile Layout with Top AppBar and Bottom Navigation Bar
           return Scaffold(
             backgroundColor: AppColors.background,
             appBar: AppBar(
@@ -238,7 +237,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
             bottomNavigationBar: Container(
               decoration: const BoxDecoration(
                 color: Colors.white,
-                border: Border(top: BorderSide(color: AppColors.border, width: 1)),
+                border:
+                    Border(top: BorderSide(color: AppColors.border, width: 1)),
               ),
               child: NavigationBar(
                 selectedIndex: _currentIndex,
@@ -249,17 +249,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 destinations: const [
                   NavigationDestination(
                     icon: Icon(Icons.home_outlined),
-                    selectedIcon: Icon(Icons.home, color: AppColors.primary),
+                    selectedIcon:
+                        Icon(Icons.home, color: AppColors.primary),
                     label: 'Головна',
                   ),
                   NavigationDestination(
                     icon: Icon(Icons.speed_outlined),
-                    selectedIcon: Icon(Icons.speed, color: AppColors.primary),
+                    selectedIcon:
+                        Icon(Icons.speed, color: AppColors.primary),
                     label: 'Показники',
                   ),
                   NavigationDestination(
                     icon: Icon(Icons.person_outline),
-                    selectedIcon: Icon(Icons.person, color: AppColors.primary),
+                    selectedIcon:
+                        Icon(Icons.person, color: AppColors.primary),
                     label: 'Профіль',
                   ),
                 ],
@@ -284,25 +287,22 @@ class _MainShellScreenState extends State<MainShellScreen> {
         children: [
           const SizedBox(height: 20),
           _buildSidebarItem(
-            index: 0,
-            icon: Icons.home_outlined,
-            selectedIcon: Icons.home,
-            label: 'Головна',
-          ),
+              index: 0,
+              icon: Icons.home_outlined,
+              selectedIcon: Icons.home,
+              label: 'Головна'),
           const SizedBox(height: 16),
           _buildSidebarItem(
-            index: 1,
-            icon: Icons.speed_outlined,
-            selectedIcon: Icons.speed,
-            label: 'Показники',
-          ),
+              index: 1,
+              icon: Icons.speed_outlined,
+              selectedIcon: Icons.speed,
+              label: 'Показники'),
           const SizedBox(height: 16),
           _buildSidebarItem(
-            index: 2,
-            icon: Icons.person_outline,
-            selectedIcon: Icons.person,
-            label: 'Профіль',
-          ),
+              index: 2,
+              icon: Icons.person_outline,
+              selectedIcon: Icons.person,
+              label: 'Профіль'),
         ],
       ),
     );
@@ -331,7 +331,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
           children: [
             Icon(
               isSelected ? selectedIcon : icon,
-              color: isSelected ? AppColors.primary : AppColors.textSecondary,
+              color:
+                  isSelected ? AppColors.primary : AppColors.textSecondary,
               size: 26,
             ),
             const SizedBox(height: 6),
@@ -339,8 +340,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                color: isSelected ? AppColors.primary : AppColors.textSecondary,
+                fontWeight:
+                    isSelected ? FontWeight.bold : FontWeight.normal,
+                color:
+                    isSelected ? AppColors.primary : AppColors.textSecondary,
               ),
             ),
           ],

@@ -8,7 +8,6 @@ import '../../core/widgets/secondary_button.dart';
 import '../../models/user_profile.dart';
 import '../../repositories/auth_repository.dart';
 import '../../services/analytics_service.dart';
-import '../../services/crash_reporting_service.dart';
 import '../auth/login_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -51,8 +50,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _showAvatarPickerDialog();
       } else if (dialog == 'password') {
         _showChangePasswordDialog();
-      } else if (dialog == 'crashlytics') {
-        _handleTestCrashlytics();
       }
     });
   }
@@ -113,7 +110,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// Діалог вибору аватара (готові HTTPS-посилання або власне посилання з прев'ю)
   void _showAvatarPickerDialog() {
     String? selectedUrl = _user.photoUrl;
-    final customUrlController = TextEditingController(text: _user.photoUrl ?? '');
+    final customUrlController =
+        TextEditingController(text: _user.photoUrl ?? '');
     final avatarFormKey = GlobalKey<FormState>();
 
     showDialog<void>(
@@ -127,7 +125,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   Icon(Icons.photo_library, color: AppColors.primary),
                   SizedBox(width: 8),
-                  Text('Вибір фото профілю', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                  Text('Вибір фото профілю',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                 ],
               ),
               content: ConstrainedBox(
@@ -141,7 +141,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         const Text(
                           'Оберіть готовий аватар із колекції:',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary),
                         ),
                         const SizedBox(height: 12),
                         Row(
@@ -159,7 +162,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: isSelected ? AppColors.primary : Colors.transparent,
+                                    color: isSelected
+                                        ? AppColors.primary
+                                        : Colors.transparent,
                                     width: 3.0,
                                   ),
                                 ),
@@ -176,17 +181,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const SizedBox(height: 12),
                         const Text(
                           'Або введіть власне HTTPS-посилання:',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary),
                         ),
                         const SizedBox(height: 8),
                         TextFormField(
                           controller: customUrlController,
                           decoration: InputDecoration(
                             hintText: 'https://example.com/avatar.jpg',
-                            hintStyle: const TextStyle(fontSize: 13, color: AppColors.textLight),
+                            hintStyle: const TextStyle(
+                                fontSize: 13, color: AppColors.textLight),
                             prefixIcon: const Icon(Icons.link, size: 20),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
                           ),
                           validator: Validators.httpsUrl,
                           onChanged: (val) {
@@ -196,11 +207,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           },
                         ),
                         const SizedBox(height: 12),
-                        if (selectedUrl != null && selectedUrl!.startsWith('https://')) ...[
+                        if (selectedUrl != null &&
+                            selectedUrl!.startsWith('https://')) ...[
                           Center(
                             child: Column(
                               children: [
-                                const Text('Попередній перегляд:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                                const Text('Попередній перегляд:',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textSecondary)),
                                 const SizedBox(height: 6),
                                 CircleAvatar(
                                   radius: 36,
@@ -221,26 +236,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Скасувати', style: TextStyle(color: AppColors.textSecondary)),
+                  child: const Text('Скасувати',
+                      style: TextStyle(color: AppColors.textSecondary)),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                   onPressed: () async {
-                    if (customUrlController.text.trim().isNotEmpty && !avatarFormKey.currentState!.validate()) {
+                    if (customUrlController.text.trim().isNotEmpty &&
+                        !avatarFormKey.currentState!.validate()) {
                       return;
                     }
                     final finalUrl = selectedUrl?.trim();
                     if (finalUrl != null && finalUrl.isNotEmpty) {
-                      await AuthRepository.instance.updateProfile(photoUrl: finalUrl);
+                      await AuthRepository.instance
+                          .updateProfile(photoUrl: finalUrl);
                       setState(() {
                         _user = AuthRepository.instance.currentProfile;
                       });
                     }
-                    if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
                   },
                   child: const Text('Зберегти аватар'),
                 ),
@@ -293,7 +314,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             child: Text(
                               dialogError!,
-                              style: const TextStyle(fontSize: 12, color: AppColors.error),
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.error),
                             ),
                           ),
                         ],
@@ -302,7 +324,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           controller: currentPasswordController,
                           prefixIcon: Icons.lock_outline,
                           isPassword: true,
-                          validator: (val) => Validators.required(val, fieldName: 'Поточний пароль'),
+                          validator: (val) => Validators.required(val,
+                              fieldName: 'Поточний пароль'),
                         ),
                         const SizedBox(height: 12),
                         CustomTextField(
@@ -335,17 +358,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
               ),
-              actionsPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              actionsPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               actions: [
                 TextButton(
-                  onPressed: isChanging ? null : () => Navigator.of(context).pop(),
-                  child: const Text('Скасувати', style: TextStyle(color: AppColors.textSecondary)),
+                  onPressed:
+                      isChanging ? null : () => Navigator.of(context).pop(),
+                  child: const Text('Скасувати',
+                      style: TextStyle(color: AppColors.textSecondary)),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: AppStyles.radiusMd),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: AppStyles.radiusMd),
                   ),
                   onPressed: isChanging
                       ? null
@@ -374,7 +401,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           } catch (e) {
                             setDialogState(() {
                               isChanging = false;
-                              dialogError = e.toString().replaceFirst('Exception: ', '');
+                              dialogError =
+                                  e.toString().replaceFirst('Exception: ', '');
                             });
                           }
                         },
@@ -382,7 +410,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ? const SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
                         )
                       : const Text('Зберегти пароль'),
                 ),
@@ -395,78 +424,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   /// Генерація тестової помилки для Crashlytics (Вимога завдання 2)
-  Future<void> _handleTestCrashlytics() async {
-    final report = await CrashReportingService.instance.generateTestError(fatal: false);
-
-    if (!mounted) return;
-
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(Icons.bug_report, color: AppColors.error, size: 28),
-                  SizedBox(width: 8),
-                  Text(
-                    'Firebase Crashlytics / Error Reporter',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Тестовий звіт про нефатальну помилку сформовано та надіслано до служби моніторингу стабільності:',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF3F4F6),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Звіт ID: ${report.id}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(height: 4),
-                    Text('Причина: ${report.reason}', style: const TextStyle(fontSize: 12, color: AppColors.error)),
-                    const SizedBox(height: 4),
-                    Text('Час фіксації: ${report.formattedTime}', style: const TextStyle(fontSize: 12)),
-                    const SizedBox(height: 4),
-                    Text('Класифікація: ${report.isFatal ? "Фатальна (Fatal)" : "Нефатальна (Non-fatal)"}', style: const TextStyle(fontSize: 12)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Зрозуміло'),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
 
   void _handleLogout() {
     showDialog<void>(
@@ -475,7 +432,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: AppStyles.radiusXl),
           title: const Text('Вихід з акаунта'),
-          content: const Text('Ви дійсно бажаєте вийти зі свого облікового запису?'),
+          content:
+              const Text('Ви дійсно бажаєте вийти зі свого облікового запису?'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogCtx).pop(),
@@ -542,11 +500,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 height: 96,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, __, ___) => const Center(
-                                  child: Icon(Icons.person, color: AppColors.primary, size: 52),
+                                  child: Icon(Icons.person,
+                                      color: AppColors.primary, size: 52),
                                 ),
                               )
                             : const Center(
-                                child: Icon(Icons.person, color: AppColors.primary, size: 52),
+                                child: Icon(Icons.person,
+                                    color: AppColors.primary, size: 52),
                               ),
                       ),
                     ),
@@ -644,13 +604,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onPressed: _showChangePasswordDialog,
                       ),
                       const SizedBox(height: 12),
-                      SecondaryButton(
-                        text: 'Тест Crashlytics (Генерація помилки)',
-                        borderColor: AppColors.electricity,
-                        textColor: AppColors.electricity,
-                        icon: Icons.bug_report_outlined,
-                        onPressed: _handleTestCrashlytics,
-                      ),
                       const SizedBox(height: 12),
                       SecondaryButton(
                         text: 'Вийти з акаунта',

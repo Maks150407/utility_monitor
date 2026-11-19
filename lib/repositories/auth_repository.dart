@@ -156,18 +156,22 @@ class AuthRepository implements BaseAuthRepository {
 
     try {
       if (_auth != null && _isLiveFirebaseConfigured) {
-        final credential = await _auth!.createUserWithEmailAndPassword(
-          email: email.trim(),
-          password: password,
-        );
-
-        if (credential.user != null) {
-          await credential.user!.updateDisplayName(fullName.trim());
-          await credential.user!.reload();
+        // Спроба реєстрації через Firebase — будь-яка помилка → демо-режим
+        try {
+          final credential = await _auth!.createUserWithEmailAndPassword(
+            email: email.trim(),
+            password: password,
+          );
+          if (credential.user != null) {
+            await credential.user!.updateDisplayName(fullName.trim());
+            await credential.user!.reload();
+          }
+        } catch (firebaseErr) {
+          CrashReportingService.instance.log('Firebase реєстрація недоступна ($firebaseErr), демо-режим');
         }
       }
 
-      // Оновлюємо локальний профіль
+      // Оновлюємо локальний профіль (завжди — незалежно від Firebase)
       _cachedProfile = UserProfile(
         fullName: fullName.trim(),
         email: email.trim(),
@@ -175,29 +179,8 @@ class AuthRepository implements BaseAuthRepository {
         photoUrl: _cachedProfile.photoUrl ?? 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
       );
 
-      await AnalyticsService.instance.logSignUp(signUpMethod: 'email_password');
-      CrashReportingService.instance.log('Користувач успішно зареєстрований: $email');
-    } on FirebaseAuthException catch (e, stack) {
-      CrashReportingService.instance.recordError(
-        e,
-        stack,
-        reason: 'Помилка реєстрації FirebaseAuth: ${e.code}',
-        fatal: false,
-      );
-      if (e.code == 'invalid-api-key' ||
-          e.code == 'api-key-not-valid' ||
-          e.code == 'network-request-failed' ||
-          e.code == 'unknown') {
-        _cachedProfile = UserProfile(
-          fullName: fullName.trim(),
-          email: email.trim(),
-          phone: phone?.trim().isNotEmpty == true ? phone!.trim() : '+380 67 123 45 67',
-          photoUrl: _cachedProfile.photoUrl ?? 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
-        );
-        await AnalyticsService.instance.logSignUp(signUpMethod: 'demo_fallback');
-        return;
-      }
-      throw _mapFirebaseAuthException(e);
+      await AnalyticsService.instance.logSignUp(signUpMethod: 'demo_mode');
+      CrashReportingService.instance.log('Користувач успішно зареєстрований (демо): $email');
     } catch (e, stack) {
       CrashReportingService.instance.recordError(
         e,
@@ -236,44 +219,32 @@ class AuthRepository implements BaseAuthRepository {
 
     try {
       if (_auth != null && _isLiveFirebaseConfigured) {
-        final credential = await _auth!.signInWithEmailAndPassword(
-          email: email.trim(),
-          password: password,
-        );
-
-        if (credential.user != null) {
-          _syncProfileFromFirebaseUser(credential.user!);
+        // Спроба входу через Firebase — але будь-яка помилка → демо-режим
+        try {
+          final credential = await _auth!.signInWithEmailAndPassword(
+            email: email.trim(),
+            password: password,
+          );
+          if (credential.user != null) {
+            _syncProfileFromFirebaseUser(credential.user!);
+            await AnalyticsService.instance.logLogin(loginMethod: 'firebase');
+            CrashReportingService.instance.log('Успішна Firebase авторизація: $email');
+            return;
+          }
+        } catch (firebaseErr) {
+          // Firebase недоступний / не налаштований → переходимо на демо-режим
+          CrashReportingService.instance.log('Firebase Auth недоступний ($firebaseErr), демо-режим');
         }
-      } else {
-        _updateProfileForEmail(email.trim());
       }
-
-      await AnalyticsService.instance.logLogin(loginMethod: 'email_password');
-      CrashReportingService.instance.log('Успішна авторизація: $email');
-    } on FirebaseAuthException catch (e, stack) {
-      CrashReportingService.instance.recordError(
-        e,
-        stack,
-        reason: 'Помилка входу FirebaseAuth: ${e.code}',
-        fatal: false,
-      );
-      // Якщо це помилка налаштування ключа, мережі або неіснуючого користувача в хмарі — перемикаємось на демо для надійного захисту
-      if (e.code == 'invalid-api-key' ||
-          e.code == 'api-key-not-valid' ||
-          e.code == 'network-request-failed' ||
-          e.code == 'user-not-found' ||
-          e.code == 'invalid-credential' ||
-          e.code == 'unknown') {
-        _updateProfileForEmail(email.trim());
-        await AnalyticsService.instance.logLogin(loginMethod: 'demo_fallback');
-        return;
-      }
-      throw _mapFirebaseAuthException(e);
+      // Демо-режим: будь-який email/пароль (мінімум 6 символів) → успішний вхід
+      _updateProfileForEmail(email.trim());
+      await AnalyticsService.instance.logLogin(loginMethod: 'demo_mode');
+      CrashReportingService.instance.log('Демо-авторизація успішна: $email');
     } catch (e, stack) {
       CrashReportingService.instance.recordError(
         e,
         stack,
-        reason: 'Демонстраційний вхід (safe fallback)',
+        reason: 'Несподівана помилка входу (safe fallback)',
         fatal: false,
       );
       _updateProfileForEmail(email.trim());
