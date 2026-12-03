@@ -1,0 +1,111 @@
+name: Flutter Web CI/CD (Lab 7)
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+on:
+  push:
+    branches:
+      - master
+      - main
+      - develop
+  pull_request:
+    branches:
+      - master
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Цільове середовище збірки (dev або prod)'
+        required: true
+        default: 'prod'
+        type: choice
+        options:
+          - prod
+          - dev
+
+jobs:
+  # Етап 1: Continuous Integration — перевірка якості коду та автоматичні тести
+  ci_verify:
+    name: Analyze & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Static analysis (flutter analyze)
+        run: flutter analyze
+
+      - name: Run unit & widget tests (flutter test)
+        run: flutter test
+
+  # Етап 2: Continuous Delivery / Deployment — збірка Web та деплой на Firebase Hosting
+  build_and_deploy:
+    name: Build Web & Deploy Hosting
+    needs: ci_verify
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve target environment (dev vs prod)
+        id: resolve_env
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_ENV="${{ inputs.environment }}"
+          elif [ "${{ github.ref }}" = "refs/heads/develop" ]; then
+            TARGET_ENV="dev"
+          else
+            TARGET_ENV="prod"
+          fi
+          echo "TARGET_ENV=$TARGET_ENV" >> "$GITHUB_ENV"
+          echo "Selected environment: $TARGET_ENV"
+          test -f ".env.$TARGET_ENV"
+
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Flutter Web (${{ env.TARGET_ENV }})
+        run: |
+          flutter build web --release \
+            --dart-define-from-file=".env.${{ env.TARGET_ENV }}" \
+            -t "lib/main_${{ env.TARGET_ENV }}.dart" \
+            --no-tree-shake-icons
+
+      - name: Upload Web Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: utility-monitor-web-${{ env.TARGET_ENV }}
+          path: build/web
+          retention-days: 14
+
+      - name: Deploy to Firebase Hosting
+        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: ${{ env.TARGET_ENV == 'prod' && 'live' || 'dev' }}
+          projectId: utilitymonitor-9b89b

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/auth/auth_bloc.dart';
+import '../bloc/media_upload/media_upload_cubit.dart';
 import '../bloc/readings/readings_bloc.dart';
 import '../bloc/profile/profile_cubit.dart';
+import '../core/config/app_config.dart';
 import '../core/constants/app_colors.dart';
-import '../models/meter_reading.dart';
 import 'dashboard/home_screen.dart';
 import 'readings/readings_screen.dart';
 import 'profile/profile_screen.dart';
@@ -37,6 +38,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<ReadingsBloc>().add(ReadingsLoaded());
       context.read<ProfileCubit>().loadProfile();
+      context.read<MediaUploadCubit>().loadHistory();
     });
   }
 
@@ -60,13 +62,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
   String get _appBarTitle {
     switch (_currentIndex) {
       case 0:
-        return 'Монітор комунальних витрат';
+        return AppConfig.appName;
       case 1:
         return 'Показники лічильників';
       case 2:
         return 'Профіль';
       default:
-        return 'Монітор комунальних витрат';
+        return AppConfig.appName;
     }
   }
 
@@ -149,14 +151,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
   Widget _buildBody() {
     switch (_currentIndex) {
       case 0:
-        // HomeScreen отримує показники з ReadingsBloc через BlocBuilder
         return BlocBuilder<ReadingsBloc, ReadingsState>(
           builder: (context, state) {
-            final readings =
-                state is ReadingsSuccess ? state.allReadings : const <MeterReading>[];
-            return HomeScreen(
-              readings: readings,
-              onViewAllReadings: () => _onTabSelected(1),
+            if (state is ReadingsSuccess) {
+              return HomeScreen(
+                readingsState: state,
+                onViewAllReadings: () => _onTabSelected(1),
+                onRefreshRates: () =>
+                    context.read<ReadingsBloc>().add(ReadingsRatesRefreshed()),
+              );
+            }
+            return const Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
             );
           },
         );
@@ -195,13 +201,37 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              _appBarTitle,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _appBarTitle,
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                if (AppConfig.isDev) ...[
+                                  const SizedBox(width: 10),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF59E0B),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Text(
+                                      'DEV • LOGGING ON',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                             Row(
                               mainAxisSize: MainAxisSize.min,

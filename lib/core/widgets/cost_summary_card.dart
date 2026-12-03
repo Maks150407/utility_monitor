@@ -5,11 +5,15 @@ import '../constants/app_styles.dart';
 class CostSummaryCard extends StatelessWidget {
   final String amount;
   final String trendText;
+  final String? currencyEquivalentText;
+  final VoidCallback? onRefreshRates;
 
   const CostSummaryCard({
     super.key,
     this.amount = '1 284 ₴',
-    this.trendText = '6% порівняно з серпнем',
+    this.trendText = 'Розраховано за тарифами з Firestore',
+    this.currencyEquivalentText,
+    this.onRefreshRates,
   });
 
   @override
@@ -30,7 +34,6 @@ class CostSummaryCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          // Background decorative circular shapes
           Positioned(
             right: -40,
             top: -40,
@@ -58,46 +61,85 @@ class CostSummaryCard extends StatelessWidget {
               ),
             ),
           ),
-          // Content
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28.0, vertical: 26.0),
+            padding: const EdgeInsets.symmetric(horizontal: 28.0, vertical: 24.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  'Вартість за місяць',
-                  style: TextStyle(
-                    fontSize: 15.0,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withAlpha(220),
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Вартість за період',
+                      style: TextStyle(
+                        fontSize: 15.0,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withAlpha(220),
+                      ),
+                    ),
+                    if (onRefreshRates != null)
+                      IconButton(
+                        onPressed: onRefreshRates,
+                        tooltip: 'Оновити курс НБУ (REST API)',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        icon: Icon(
+                          Icons.currency_exchange,
+                          color: Colors.white.withAlpha(220),
+                          size: 18,
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 14.0),
+                const SizedBox(height: 12.0),
                 Text(
                   amount,
                   style: const TextStyle(
-                    fontSize: 38.0,
+                    fontSize: 36.0,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                     letterSpacing: -1.0,
                   ),
                 ),
-                const SizedBox(height: 14.0),
+                if (currencyEquivalentText != null) ...[
+                  const SizedBox(height: 6.0),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(32),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      currencyEquivalentText!,
+                      style: const TextStyle(
+                        fontSize: 12.0,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12.0),
                 Row(
                   children: [
                     const Icon(
-                      Icons.arrow_drop_up,
+                      Icons.cloud_done_outlined,
                       color: Colors.white,
-                      size: 20,
+                      size: 16,
                     ),
-                    const SizedBox(width: 2),
-                    Text(
-                      trendText,
-                      style: TextStyle(
-                        fontSize: 13.0,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white.withAlpha(230),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        trendText,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withAlpha(230),
+                        ),
                       ),
                     ),
                   ],

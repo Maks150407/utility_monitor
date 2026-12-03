@@ -14,6 +14,9 @@ class AuthLoginSubmitted extends AuthEvent {
   AuthLoginSubmitted({required this.email, required this.password});
 }
 
+/// Подія: вхід через Google OAuth
+class AuthGoogleSignInRequested extends AuthEvent {}
+
 /// Подія: реєстрація нового користувача
 class AuthRegisterSubmitted extends AuthEvent {
   final String email;

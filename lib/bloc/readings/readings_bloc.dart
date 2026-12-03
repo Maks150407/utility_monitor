@@ -1,25 +1,39 @@
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'dart:developer' as developer;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../models/currency_rate.dart';
 import '../../models/meter_reading.dart';
+import '../../models/utility_tariff.dart';
 import '../../models/utility_type.dart';
-import '../../services/preferences_service.dart';
+import '../../repositories/auth_repository.dart';
+import '../../repositories/external_rates_repository.dart';
+import '../../repositories/readings_repository.dart';
+import '../../repositories/tariffs_repository.dart';
 import '../../services/analytics_service.dart';
 
 part 'readings_event.dart';
 part 'readings_state.dart';
 
-/// ReadingsBloc — керує списком показників лічильників.
+/// ReadingsBloc — керує списком показників лічильників, тарифами та курсами валют.
 ///
-/// Відповідає за:
-/// - Завантаження показників із SharedPreferences (Вимога 4)
-/// - Додавання, оновлення, видалення показників (Вимога 3.4)
-/// - Фільтрацію та сортування показників (Вимога 2)
-/// - Персистентне збереження змін у SharedPreferences
+/// Працює через репозиторії:
+/// - [BaseReadingsRepository] (Cloud Firestore `meter_readings` + локальний кеш)
+/// - [BaseTariffsRepository] (Cloud Firestore `tariffs`)
+/// - [BaseExternalRatesRepository] (Зовнішній REST API НБУ через Dio)
 class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
-  final PreferencesService _prefsService;
+  final BaseReadingsRepository _readingsRepository;
+  final BaseTariffsRepository _tariffsRepository;
+  final BaseExternalRatesRepository _ratesRepository;
+  final AuthRepository _authRepository;
 
-  ReadingsBloc({required PreferencesService prefsService})
-      : _prefsService = prefsService,
+  ReadingsBloc({
+    required BaseReadingsRepository readingsRepository,
+    required BaseTariffsRepository tariffsRepository,
+    required BaseExternalRatesRepository ratesRepository,
+    required AuthRepository authRepository,
+  })  : _readingsRepository = readingsRepository,
+        _tariffsRepository = tariffsRepository,
+        _ratesRepository = ratesRepository,
+        _authRepository = authRepository,
         super(ReadingsInitial()) {
     on<ReadingsLoaded>(_onLoaded);
     on<ReadingAdded>(_onAdded);
@@ -27,31 +41,50 @@ class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
     on<ReadingDeleted>(_onDeleted);
     on<ReadingsFilterChanged>(_onFilterChanged);
     on<ReadingsSortChanged>(_onSortChanged);
+    on<ReadingsRatesRefreshed>(_onRatesRefreshed);
   }
 
-  /// Обробник: завантаження показників
   Future<void> _onLoaded(
     ReadingsLoaded event,
     Emitter<ReadingsState> emit,
   ) async {
     emit(ReadingsLoading());
     try {
-      final readings = _prefsService.loadReadings();
+      final uid = _authRepository.currentUser?.uid ??
+          _authRepository.currentProfile.uid;
+
+      final results = await Future.wait([
+        _readingsRepository.getReadings(uid),
+        _tariffsRepository.getTariffs(),
+        _ratesRepository.getLatestRates(),
+      ]);
+
+      final readings = results[0] as List<MeterReading>;
+      final tariffs = results[1] as List<UtilityTariff>;
+      final rates = results[2] as List<CurrencyRate>;
       final sorted = _sortReadings(readings, ReadingsSortBy.dateDesc);
-      developer.log('ReadingsBloc: завантажено ${readings.length} показників', name: 'ReadingsBloc');
+
+      developer.log(
+        'ReadingsBloc: завантажено ${readings.length} показників (cloud=${_readingsRepository.isCloudSyncActive})',
+        name: 'ReadingsBloc',
+      );
+
       emit(ReadingsSuccess(
         allReadings: sorted,
         filteredReadings: sorted,
+        tariffs: tariffs,
+        currencyRates: rates,
+        isCloudSyncActive: _readingsRepository.isCloudSyncActive,
         filterQuery: '',
         sortBy: ReadingsSortBy.dateDesc,
       ));
     } catch (e) {
-      developer.log('ReadingsBloc: помилка завантаження — $e', name: 'ReadingsBloc');
+      developer.log('ReadingsBloc: помилка завантаження — $e',
+          name: 'ReadingsBloc');
       emit(ReadingsError('Помилка завантаження показників: $e'));
     }
   }
 
-  /// Обробник: додавання нового показника
   Future<void> _onAdded(
     ReadingAdded event,
     Emitter<ReadingsState> emit,
@@ -59,28 +92,27 @@ class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
     final current = state;
     if (current is! ReadingsSuccess) return;
 
-    final updated = [event.reading, ...current.allReadings];
+    MeterReading saved = event.reading;
+    if (event.persist) {
+      saved = await _readingsRepository.addReading(event.reading);
+      await AnalyticsService.instance.logReadingAdded(
+        utilityType: saved.type.name,
+        value: saved.value,
+      );
+    }
+
+    final updated = [saved, ...current.allReadings.where((r) => r.id != saved.id)];
     final sorted = _sortReadings(updated, current.sortBy);
-    final filtered = _filterReadings(sorted, current.filterQuery, current.sortBy);
+    final filtered =
+        _filterReadings(sorted, current.filterQuery, current.sortBy);
 
     emit(current.copyWith(
       allReadings: sorted,
       filteredReadings: filtered,
+      isCloudSyncActive: _readingsRepository.isCloudSyncActive,
     ));
-
-    // Зберігаємо в SharedPreferences
-    await _prefsService.saveReadings(sorted);
-
-    // Аналітика
-    await AnalyticsService.instance.logReadingAdded(
-      utilityType: event.reading.type.name,
-      value: event.reading.value,
-    );
-
-    developer.log('ReadingsBloc: додано показник ${event.reading.type.displayName}=${event.reading.value}', name: 'ReadingsBloc');
   }
 
-  /// Обробник: оновлення існуючого показника
   Future<void> _onUpdated(
     ReadingUpdated event,
     Emitter<ReadingsState> emit,
@@ -88,22 +120,24 @@ class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
     final current = state;
     if (current is! ReadingsSuccess) return;
 
-    final updated = current.allReadings.map((r) {
-      return r.id == event.reading.id ? event.reading : r;
-    }).toList();
+    if (event.persist) {
+      await _readingsRepository.updateReading(event.reading);
+    }
+
+    final updated = current.allReadings
+        .map((r) => r.id == event.reading.id ? event.reading : r)
+        .toList();
     final sorted = _sortReadings(updated, current.sortBy);
-    final filtered = _filterReadings(sorted, current.filterQuery, current.sortBy);
+    final filtered =
+        _filterReadings(sorted, current.filterQuery, current.sortBy);
 
     emit(current.copyWith(
       allReadings: sorted,
       filteredReadings: filtered,
+      isCloudSyncActive: _readingsRepository.isCloudSyncActive,
     ));
-
-    await _prefsService.saveReadings(sorted);
-    developer.log('ReadingsBloc: оновлено показник id=${event.reading.id}', name: 'ReadingsBloc');
   }
 
-  /// Обробник: видалення показника
   Future<void> _onDeleted(
     ReadingDeleted event,
     Emitter<ReadingsState> emit,
@@ -111,19 +145,24 @@ class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
     final current = state;
     if (current is! ReadingsSuccess) return;
 
-    final updated = current.allReadings.where((r) => r.id != event.id).toList();
-    final filtered = _filterReadings(updated, current.filterQuery, current.sortBy);
+    try {
+      await _readingsRepository.deleteReading(event.id);
+      await AnalyticsService.instance.logReadingDeleted(id: event.id);
 
-    emit(current.copyWith(
-      allReadings: updated,
-      filteredReadings: filtered,
-    ));
+      final updated =
+          current.allReadings.where((r) => r.id != event.id).toList();
+      final filtered =
+          _filterReadings(updated, current.filterQuery, current.sortBy);
 
-    await _prefsService.saveReadings(updated);
-    developer.log('ReadingsBloc: видалено показник id=${event.id}', name: 'ReadingsBloc');
+      emit(current.copyWith(
+        allReadings: updated,
+        filteredReadings: filtered,
+      ));
+    } catch (e) {
+      emit(ReadingsError('Не вдалося видалити показник: $e'));
+    }
   }
 
-  /// Обробник: зміна фільтру пошуку
   void _onFilterChanged(
     ReadingsFilterChanged event,
     Emitter<ReadingsState> emit,
@@ -131,14 +170,14 @@ class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
     final current = state;
     if (current is! ReadingsSuccess) return;
 
-    final filtered = _filterReadings(current.allReadings, event.query, current.sortBy);
+    final filtered =
+        _filterReadings(current.allReadings, event.query, current.sortBy);
     emit(current.copyWith(
       filteredReadings: filtered,
       filterQuery: event.query,
     ));
   }
 
-  /// Обробник: зміна сортування
   void _onSortChanged(
     ReadingsSortChanged event,
     Emitter<ReadingsState> emit,
@@ -146,30 +185,40 @@ class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
     final current = state;
     if (current is! ReadingsSuccess) return;
 
-    final filtered = _filterReadings(current.allReadings, current.filterQuery, event.sortBy);
+    final sorted = _sortReadings(current.allReadings, event.sortBy);
+    final filtered =
+        _filterReadings(sorted, current.filterQuery, event.sortBy);
     emit(current.copyWith(
+      allReadings: sorted,
       filteredReadings: filtered,
       sortBy: event.sortBy,
     ));
   }
 
-  // ==================== ДОПОМІЖНІ МЕТОДИ ====================
+  Future<void> _onRatesRefreshed(
+    ReadingsRatesRefreshed event,
+    Emitter<ReadingsState> emit,
+  ) async {
+    final current = state;
+    if (current is! ReadingsSuccess) return;
 
-  /// Сортування показників за критерієм
-  List<MeterReading> _sortReadings(List<MeterReading> readings, ReadingsSortBy sortBy) {
+    final rates = await _ratesRepository.getLatestRates();
+    emit(current.copyWith(currencyRates: rates));
+  }
+
+  List<MeterReading> _sortReadings(
+    List<MeterReading> readings,
+    ReadingsSortBy sortBy,
+  ) {
     final list = List<MeterReading>.from(readings);
-    switch (sortBy) {
-      case ReadingsSortBy.dateDesc:
-        list.sort((a, b) => b.date.compareTo(a.date));
-      case ReadingsSortBy.dateAsc:
-        list.sort((a, b) => a.date.compareTo(b.date));
-      default:
-        list.sort((a, b) => b.date.compareTo(a.date));
+    if (sortBy == ReadingsSortBy.dateAsc) {
+      list.sort((a, b) => a.date.compareTo(b.date));
+    } else {
+      list.sort((a, b) => b.date.compareTo(a.date));
     }
     return list;
   }
 
-  /// Фільтрація показників за рядком пошуку та типом
   List<MeterReading> _filterReadings(
     List<MeterReading> readings,
     String query,
@@ -177,7 +226,6 @@ class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
   ) {
     var list = List<MeterReading>.from(readings);
 
-    // Фільтр за типом (якщо вибрано конкретний тип)
     switch (sortBy) {
       case ReadingsSortBy.typeWater:
         list = list.where((r) => r.type == UtilityType.water).toList();
@@ -189,7 +237,6 @@ class ReadingsBloc extends Bloc<ReadingsEvent, ReadingsState> {
         break;
     }
 
-    // Фільтр за текстовим запитом
     if (query.isNotEmpty) {
       final q = query.toLowerCase();
       list = list.where((r) {

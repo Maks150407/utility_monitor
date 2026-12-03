@@ -50,3 +50,4 @@ app.*.map.json
 # Visual Studio
 .vs/
 node_modules
+.firebase/

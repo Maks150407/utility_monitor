@@ -3,11 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'firebase_options.dart';
+import 'core/config/app_config.dart';
 import 'core/constants/app_colors.dart';
 import 'bloc/auth/auth_bloc.dart';
-import 'bloc/readings/readings_bloc.dart';
+import 'bloc/create_reading/create_reading_bloc.dart';
+import 'bloc/media_upload/media_upload_cubit.dart';
 import 'bloc/profile/profile_cubit.dart';
+import 'bloc/readings/readings_bloc.dart';
+import 'bloc/update_reading/update_reading_bloc.dart';
 import 'repositories/auth_repository.dart';
+import 'repositories/external_rates_repository.dart';
+import 'repositories/readings_repository.dart';
+import 'repositories/storage_repository.dart';
+import 'repositories/tariffs_repository.dart';
+import 'repositories/user_profile_repository.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/register_screen.dart';
@@ -17,10 +26,25 @@ import 'services/analytics_service.dart';
 import 'services/crash_reporting_service.dart';
 import 'services/preferences_service.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+Future<void> main() async {
+  await bootstrapApp();
+}
 
-  // Налаштування перехоплення помилок для моніторингу стабільності (Вимога Лаб. 4)
+Future<void> bootstrapApp({String entryEnvironment = ''}) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (entryEnvironment.isNotEmpty) {
+    AppConfig.configure(entryEnvironment: entryEnvironment);
+  }
+
+  if (AppConfig.enableLogging) {
+    debugPrint(
+      '[${AppConfig.shortTag}] Запуск "${AppConfig.appName}" '
+      '(env=${AppConfig.environment}, api=${AppConfig.apiBaseUrl}, '
+      'version=${AppConfig.fullVersionLabel})',
+    );
+  }
+
+  // Налаштування перехоплення помилок для моніторингу стабільності
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
     CrashReportingService.instance.recordFlutterError(details);
@@ -31,7 +55,7 @@ void main() async {
     return true;
   };
 
-  // Безпечна ініціалізація Firebase
+  // Ініціалізація Firebase (Auth, Analytics, Cloud Firestore)
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
@@ -45,11 +69,8 @@ void main() async {
     );
   }
 
-  // Ініціалізація сервісів
   AnalyticsService.instance.initialize();
   AuthRepository.instance.initialize();
-
-  // Ініціалізація SharedPreferences (Лаб. 5 — Вимога 4)
   await PreferencesService.instance.initialize();
 
   runApp(const UtilityMonitorApp());
@@ -62,51 +83,96 @@ class UtilityMonitorApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final observer = AnalyticsService.instance.observer;
 
-    // MultiRepositoryProvider + MultiBlocProvider — Dependency Injection для BLoC
-    // Відповідно до методичних вказівок Лаб. 5 (стор. 11-14)
     return MultiRepositoryProvider(
       providers: [
-        // Репозиторій авторизації — надається через дерево віджетів
         RepositoryProvider<AuthRepository>.value(
           value: AuthRepository.instance,
         ),
-        // Сервіс SharedPreferences — надається через дерево віджетів
         RepositoryProvider<PreferencesService>.value(
           value: PreferencesService.instance,
+        ),
+        RepositoryProvider<BaseReadingsRepository>(
+          create: (_) => FirestoreReadingsRepository(),
+        ),
+        RepositoryProvider<BaseTariffsRepository>(
+          create: (_) => FirestoreTariffsRepository(),
+        ),
+        RepositoryProvider<BaseUserProfileRepository>(
+          create: (_) => FirestoreUserProfileRepository(),
+        ),
+        RepositoryProvider<BaseStorageRepository>(
+          create: (_) => SupabaseStorageRepository(),
+        ),
+        RepositoryProvider<BaseExternalRatesRepository>(
+          create: (_) => DioExternalRatesRepository(),
         ),
       ],
       child: MultiBlocProvider(
         providers: [
-          // AuthBloc — керує станом авторизації (Вимога 3.1)
           BlocProvider<AuthBloc>(
             create: (context) => AuthBloc(
               authRepository: context.read<AuthRepository>(),
+              profileRepository: context.read<BaseUserProfileRepository>(),
               prefsService: context.read<PreferencesService>(),
             ),
           ),
-          // ReadingsBloc — керує списком показників (Вимоги 3.3, 3.4)
           BlocProvider<ReadingsBloc>(
             create: (context) => ReadingsBloc(
-              prefsService: context.read<PreferencesService>(),
+              readingsRepository: context.read<BaseReadingsRepository>(),
+              tariffsRepository: context.read<BaseTariffsRepository>(),
+              ratesRepository: context.read<BaseExternalRatesRepository>(),
+              authRepository: context.read<AuthRepository>(),
             )..add(ReadingsLoaded()),
           ),
-          // ProfileCubit — керує профілем (Вимоги 3.2, 4)
+          BlocProvider<CreateReadingBloc>(
+            create: (context) => CreateReadingBloc(
+              readingsRepository: context.read<BaseReadingsRepository>(),
+              storageRepository: context.read<BaseStorageRepository>(),
+              profileRepository: context.read<BaseUserProfileRepository>(),
+              authRepository: context.read<AuthRepository>(),
+            ),
+          ),
+          BlocProvider<UpdateReadingBloc>(
+            create: (context) => UpdateReadingBloc(
+              readingsRepository: context.read<BaseReadingsRepository>(),
+              storageRepository: context.read<BaseStorageRepository>(),
+              profileRepository: context.read<BaseUserProfileRepository>(),
+              authRepository: context.read<AuthRepository>(),
+            ),
+          ),
           BlocProvider<ProfileCubit>(
             create: (context) => ProfileCubit(
               authRepository: context.read<AuthRepository>(),
+              profileRepository: context.read<BaseUserProfileRepository>(),
               prefsService: context.read<PreferencesService>(),
             )..loadProfile(),
+          ),
+          BlocProvider<MediaUploadCubit>(
+            create: (context) => MediaUploadCubit(
+              storageRepository: context.read<BaseStorageRepository>(),
+              profileRepository: context.read<BaseUserProfileRepository>(),
+              authRepository: context.read<AuthRepository>(),
+            )..loadHistory(),
           ),
         ],
         child: BlocBuilder<ProfileCubit, ProfileState>(
           builder: (context, profileState) {
             return MaterialApp(
               debugShowCheckedModeBanner: false,
-              title: 'Монітор комунальних витрат',
+              title: AppConfig.appName,
+              builder: (context, child) {
+                final content = child ?? const SizedBox.shrink();
+                if (!AppConfig.showEnvBanner) return content;
+                return Banner(
+                  message: AppConfig.shortTag,
+                  location: BannerLocation.topStart,
+                  color: const Color(0xFFD97706),
+                  child: content,
+                );
+              },
               navigatorObservers: [
                 if (observer != null) observer,
               ],
-              // Динамічна тема залежно від налаштувань профілю (Вимога 4)
               theme: ThemeData(
                 useMaterial3: true,
                 brightness: Brightness.light,
@@ -139,7 +205,9 @@ class UtilityMonitorApp extends StatelessWidget {
                   brightness: Brightness.dark,
                 ),
               ),
-              themeMode: profileState.isDarkTheme ? ThemeMode.dark : ThemeMode.light,
+              themeMode: profileState.isDarkTheme
+                  ? ThemeMode.dark
+                  : ThemeMode.light,
               initialRoute: '/',
               routes: {
                 '/': (context) => const LoginScreen(),
@@ -147,7 +215,8 @@ class UtilityMonitorApp extends StatelessWidget {
                 '/register': (context) => const RegisterScreen(),
                 '/forgot_password': (context) => const ForgotPasswordScreen(),
                 '/home': (context) => const MainShellScreen(initialIndex: 0),
-                '/readings': (context) => const MainShellScreen(initialIndex: 1),
+                '/readings': (context) =>
+                    const MainShellScreen(initialIndex: 1),
                 '/profile': (context) => const MainShellScreen(initialIndex: 2),
                 '/add_reading': (context) => const AddReadingScreen(),
               },

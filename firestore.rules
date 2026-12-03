@@ -1,0 +1,33 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Профілі користувачів: читати та змінювати може лише сам власник
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+      // Підколекція метаданих завантажених медіафайлів користувача
+      match /media/{mediaId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+
+    // Показники лічильників: доступ лише авторизованому власнику запису
+    match /meter_readings/{readingId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.value is number
+        && request.resource.data.value >= 0;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    // Тарифи комунальних послуг: читати можуть усі, початкове створення лише якщо відсутні
+    match /tariffs/{tariffId} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && !exists(/databases/$(database)/documents/tariffs/$(tariffId));
+      allow update, delete: if false;
+    }
+  }
+}

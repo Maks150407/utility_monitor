@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../bloc/auth/auth_bloc.dart';
+import '../../core/config/app_config.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/custom_text_field.dart';
@@ -62,12 +63,9 @@ class _LoginScreenState extends State<LoginScreen> {
         );
   }
 
-  /// Відправка події входу через Google
+  /// Відправка події входу через Google (реальний Firebase GoogleAuthProvider)
   void _handleGoogleSignIn() {
-    // Google Auth для демо — також через AuthBloc, але via email
-    _emailController.text = 'maksym.melenevych@gmail.com';
-    _passwordController.text = 'GoogleOAuth2026!';
-    _handleLogin();
+    context.read<AuthBloc>().add(AuthGoogleSignInRequested());
   }
 
   @override
@@ -106,7 +104,8 @@ class _LoginScreenState extends State<LoginScreen> {
         backgroundColor: AppColors.background,
         body: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Form(
@@ -131,10 +130,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    const Text(
-                      'Монітор комунальних витрат',
+                    Text(
+                      AppConfig.appName,
                       textAlign: TextAlign.center,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.bold,
                         color: AppColors.textPrimary,
@@ -149,7 +148,50 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: AppColors.textSecondary,
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: AppConfig.isDev
+                            ? const Color(0xFFFEF3C7)
+                            : const Color(0xFFD8EFEA),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: AppConfig.isDev
+                              ? const Color(0xFFF59E0B)
+                              : AppColors.primary.withAlpha(110),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            AppConfig.isDev
+                                ? Icons.bug_report_outlined
+                                : Icons.verified_outlined,
+                            size: 15,
+                            color: AppConfig.isDev
+                                ? const Color(0xFFB45309)
+                                : AppColors.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            AppConfig.isDev
+                                ? '${AppConfig.shortTag} • Логування: ON (${AppConfig.fullVersionLabel})'
+                                : '${AppConfig.shortTag} • ${AppConfig.fullVersionLabel}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppConfig.isDev
+                                  ? const Color(0xFFB45309)
+                                  : AppColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
 
                     // BlocBuilder — показує банер помилки із BLoC-стану
                     BlocBuilder<AuthBloc, AuthState>(
@@ -302,7 +344,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             icon: const Icon(Icons.flash_on, size: 20),
                             label: const Text(
-                              'Швидкий демо-вхід (в 1 клік)',
+                              'Швидкий демо-вхід',
                               style: TextStyle(
                                   fontSize: 14, fontWeight: FontWeight.w600),
                             ),

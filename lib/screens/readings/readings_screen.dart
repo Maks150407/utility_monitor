@@ -8,28 +8,22 @@ import '../../models/meter_reading.dart';
 import '../../models/utility_type.dart';
 import 'add_reading_screen.dart';
 
-/// Екран списку показників лічильників з інтеграцією ReadingsBloc.
-///
-/// Демонструє:
-/// - Використання BlocBuilder для реактивного оновлення UI (Вимога 3)
-/// - ListView.builder для відображення великих списків (Вимога 2.1)
-/// - Фільтрацію та сортування через BLoC (Вимога 2)
-/// - Персистентне збереження через SharedPreferences (Вимога 4)
+/// Екран списку показників лічильників з інтеграцією ReadingsBloc та Cloud Firestore.
 class ReadingsScreen extends StatelessWidget {
   const ReadingsScreen({super.key});
 
-  void _openAddScreen(BuildContext context) async {
+  void _openAddScreen(BuildContext context, List<MeterReading> existing) async {
     final result = await Navigator.of(context).push<MeterReading>(
       MaterialPageRoute(
-        builder: (context) => const AddReadingScreen(),
+        builder: (context) => AddReadingScreen(existingReadings: existing),
       ),
     );
     if (result != null && context.mounted) {
-      // Відправляємо подію до ReadingsBloc
-      context.read<ReadingsBloc>().add(ReadingAdded(result));
+      // CreateReadingBloc вже зберіг показник у Firestore, синхронізуємо локальний стан списку
+      context.read<ReadingsBloc>().add(ReadingAdded(result, persist: false));
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Новий показник успішно додано!'),
+          content: Text('Новий показник успішно збережено!'),
           backgroundColor: AppColors.primary,
         ),
       );
@@ -43,7 +37,8 @@ class ReadingsScreen extends StatelessWidget {
       ),
     );
     if (result != null && context.mounted) {
-      context.read<ReadingsBloc>().add(ReadingUpdated(result));
+      // UpdateReadingBloc вже оновив показник у Firestore
+      context.read<ReadingsBloc>().add(ReadingUpdated(result, persist: false));
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Показник успішно оновлено!'),
@@ -77,7 +72,6 @@ class ReadingsScreen extends StatelessWidget {
               ),
               onPressed: () {
                 Navigator.of(dialogContext).pop();
-                // Відправляємо подію видалення до BLoC
                 context.read<ReadingsBloc>().add(ReadingDeleted(reading.id));
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -96,92 +90,91 @@ class ReadingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: BlocBuilder<ReadingsBloc, ReadingsState>(
-        builder: (context, state) {
-          if (state is ReadingsLoading || state is ReadingsInitial) {
-            return const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            );
-          }
+    return BlocBuilder<ReadingsBloc, ReadingsState>(
+      builder: (context, state) {
+        final existingList =
+            state is ReadingsSuccess ? state.allReadings : const <MeterReading>[];
 
-          if (state is ReadingsError) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.error_outline,
-                      size: 48, color: AppColors.error),
-                  const SizedBox(height: 16),
-                  Text(
-                    state.message,
-                    style: const TextStyle(color: AppColors.error),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    onPressed: () =>
-                        context.read<ReadingsBloc>().add(ReadingsLoaded()),
-                    child: const Text('Спробувати знову'),
-                  ),
-                ],
-              ),
-            );
-          }
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          body: _buildBody(context, state),
+          floatingActionButton: FloatingActionButton(
+            onPressed: () => _openAddScreen(context, existingList),
+            backgroundColor: AppColors.accent,
+            foregroundColor: Colors.white,
+            elevation: 6,
+            shape: const CircleBorder(),
+            child: const Icon(Icons.add, size: 28),
+          ),
+        );
+      },
+    );
+  }
 
-          final success = state as ReadingsSuccess;
+  Widget _buildBody(BuildContext context, ReadingsState state) {
+    if (state is ReadingsLoading || state is ReadingsInitial) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      );
+    }
 
-          return SingleChildScrollView(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 24.0, vertical: 24.0),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 900),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Рядок фільтрів та пошуку
-                    _buildSearchAndFilter(context, success),
-                    const SizedBox(height: 16),
-
-                    // Список показників
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: AppStyles.radiusXl,
-                        border: Border.all(
-                            color: AppColors.border, width: 1.2),
-                        boxShadow: AppStyles.softShadow,
-                      ),
-                      child: success.filteredReadings.isEmpty
-                          ? _buildEmptyState(success.filterQuery)
-                          : _buildReadingsList(context, success),
-                    ),
-                    const SizedBox(height: 80), // відступ для FAB
-                  ],
-                ),
-              ),
+    if (state is ReadingsError) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+            const SizedBox(height: 16),
+            Text(
+              state.message,
+              style: const TextStyle(color: AppColors.error),
+              textAlign: TextAlign.center,
             ),
-          );
-        },
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _openAddScreen(context),
-        backgroundColor: AppColors.accent,
-        foregroundColor: Colors.white,
-        elevation: 6,
-        shape: const CircleBorder(),
-        child: const Icon(Icons.add, size: 28),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () =>
+                  context.read<ReadingsBloc>().add(ReadingsLoaded()),
+              child: const Text('Спробувати знову'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final success = state as ReadingsSuccess;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 24.0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildSearchAndFilter(context, success),
+              const SizedBox(height: 16),
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: AppStyles.radiusXl,
+                  border: Border.all(color: AppColors.border, width: 1.2),
+                  boxShadow: AppStyles.softShadow,
+                ),
+                child: success.filteredReadings.isEmpty
+                    ? _buildEmptyState(success.filterQuery)
+                    : _buildReadingsList(context, success),
+              ),
+              const SizedBox(height: 80),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  /// Панель пошуку та сортування
   Widget _buildSearchAndFilter(BuildContext context, ReadingsSuccess state) {
     return Column(
       children: [
-        // Поле пошуку
         Container(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -196,12 +189,11 @@ class ReadingsScreen extends StatelessWidget {
                   .add(ReadingsFilterChanged(val.trim()));
             },
             decoration: InputDecoration(
-              hintText:
-                  'Пошук за послугою (Вода, Світло, Газ) або датою...',
-              hintStyle: const TextStyle(
-                  fontSize: 14, color: AppColors.textLight),
-              prefixIcon: const Icon(Icons.search,
-                  color: AppColors.textSecondary),
+              hintText: 'Пошук за послугою (Вода, Світло, Газ) або датою...',
+              hintStyle:
+                  const TextStyle(fontSize: 14, color: AppColors.textLight),
+              prefixIcon:
+                  const Icon(Icons.search, color: AppColors.textSecondary),
               suffixIcon: state.filterQuery.isNotEmpty
                   ? IconButton(
                       icon: const Icon(Icons.close, size: 20),
@@ -213,14 +205,11 @@ class ReadingsScreen extends StatelessWidget {
                     )
                   : null,
               border: InputBorder.none,
-              contentPadding:
-                  const EdgeInsets.symmetric(vertical: 14),
+              contentPadding: const EdgeInsets.symmetric(vertical: 14),
             ),
           ),
         ),
         const SizedBox(height: 10),
-
-        // Фільтр за типом (горизонтальний скрол)
         SizedBox(
           height: 36,
           child: ListView(
@@ -228,8 +217,7 @@ class ReadingsScreen extends StatelessWidget {
             children: [
               _SortChip(
                 label: 'Усі',
-                isSelected: state.sortBy == ReadingsSortBy.dateDesc ||
-                    state.sortBy == ReadingsSortBy.dateAsc,
+                isSelected: state.sortBy == ReadingsSortBy.dateDesc,
                 onTap: () => context
                     .read<ReadingsBloc>()
                     .add(ReadingsSortChanged(ReadingsSortBy.dateDesc)),
@@ -273,20 +261,18 @@ class ReadingsScreen extends StatelessWidget {
     );
   }
 
-  /// Список показників з ListView.builder (Вимога 2.1 — Лаб. 5)
   Widget _buildReadingsList(BuildContext context, ReadingsSuccess state) {
-    // ListView.builder — ліниво створює елементи лише в зоні видимості
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: state.filteredReadings.length,
       itemBuilder: (context, index) {
         final reading = state.filteredReadings[index];
-        // Додаємо роздільник між елементами (окрім останнього)
         return Column(
           children: [
             ReadingListItem(
               reading: reading,
+              tariffPrice: state.tariffFor(reading.type),
               showActions: true,
               onEdit: () => _openEditScreen(context, reading),
               onDelete: () => _confirmDelete(context, reading),
@@ -299,7 +285,6 @@ class ReadingsScreen extends StatelessWidget {
     );
   }
 
-  /// Порожній стан
   Widget _buildEmptyState(String query) {
     return Padding(
       padding: const EdgeInsets.all(48.0),
@@ -329,7 +314,6 @@ class ReadingsScreen extends StatelessWidget {
   }
 }
 
-/// Chip для фільтрації/сортування показників
 class _SortChip extends StatelessWidget {
   final String label;
   final bool isSelected;
@@ -347,8 +331,7 @@ class _SortChip extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
           color: isSelected ? AppColors.primary : Colors.white,
           borderRadius: BorderRadius.circular(20),
@@ -361,8 +344,7 @@ class _SortChip extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: 13,
-            fontWeight:
-                isSelected ? FontWeight.w600 : FontWeight.normal,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
             color: isSelected ? Colors.white : AppColors.textSecondary,
           ),
         ),

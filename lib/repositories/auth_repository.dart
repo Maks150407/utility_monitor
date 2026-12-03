@@ -120,7 +120,10 @@ class AuthRepository implements BaseAuthRepository {
 
   void _syncProfileFromFirebaseUser(User user) {
     _cachedProfile = _cachedProfile.copyWith(
-      fullName: user.displayName ?? _cachedProfile.fullName,
+      uid: user.uid,
+      fullName: (user.displayName != null && user.displayName!.isNotEmpty)
+          ? user.displayName
+          : _cachedProfile.fullName,
       email: user.email ?? _cachedProfile.email,
       phone: user.phoneNumber ?? _cachedProfile.phone,
       photoUrl: user.photoURL ?? _cachedProfile.photoUrl,
@@ -155,14 +158,16 @@ class AuthRepository implements BaseAuthRepository {
     }
 
     try {
+      String resolvedUid = _cachedProfile.uid;
       if (_auth != null && _isLiveFirebaseConfigured) {
-        // Спроба реєстрації через Firebase — будь-яка помилка → демо-режим
+        // Спроба реєстрації через Firebase — якщо збій мережі/конфігу, падаємо у демо-режим
         try {
           final credential = await _auth!.createUserWithEmailAndPassword(
             email: email.trim(),
             password: password,
           );
           if (credential.user != null) {
+            resolvedUid = credential.user!.uid;
             await credential.user!.updateDisplayName(fullName.trim());
             await credential.user!.reload();
           }
@@ -173,6 +178,7 @@ class AuthRepository implements BaseAuthRepository {
 
       // Оновлюємо локальний профіль (завжди — незалежно від Firebase)
       _cachedProfile = UserProfile(
+        uid: resolvedUid,
         fullName: fullName.trim(),
         email: email.trim(),
         phone: phone?.trim().isNotEmpty == true ? phone!.trim() : '+380 67 123 45 67',
@@ -260,8 +266,11 @@ class AuthRepository implements BaseAuthRepository {
       if (_auth != null && _isLiveFirebaseConfigured) {
         GoogleAuthProvider googleProvider = GoogleAuthProvider();
         googleProvider.addScope('email');
-        googleProvider.setCustomParameters({'login_hint': 'user@example.com'});
-        await _auth!.signInWithPopup(googleProvider);
+        googleProvider.setCustomParameters({'login_hint': 'makskrasawa52@gmail.com'});
+        final credential = await _auth!.signInWithPopup(googleProvider);
+        if (credential.user != null) {
+          _syncProfileFromFirebaseUser(credential.user!);
+        }
       } else {
         _cachedProfile = const UserProfile(
           fullName: 'Максим Меленевич (Google)',
